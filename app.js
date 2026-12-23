@@ -116,6 +116,7 @@
     }
     $("#penThin").textContent = T.drawThin; $("#penThick").textContent = T.drawThick;
     $("#penInvert").textContent = T.drawInvert; $("#penClear").textContent = T.drawClear;
+    $("#penUndo").textContent = T.drawUndo;
     var oh = document.querySelector("#showOverlay .hint"); if (oh) oh.textContent = T.overlayHint;
     var smx = $("#showMax"); if (smx) smx.textContent = T.showMax;
     var sct = $("#showContrast"); if (sct) sct.textContent = T.showContrast;
@@ -225,6 +226,8 @@
     html += '<div class="block block-do"><h3>🟢 ' + esc(T.blkDo) + "</h3>" + list(s.do) + "</div>";
     if (s.call119) {
       html += '<div class="block block-119"><h3>🚑 ' + esc(T.blk119) + "</h3>" + list(s.call119);
+      /* 電話の画面を開くだけ(発信は自分で押す)。119 は日本の番号なので 日本語のときだけ(2026-12-23) */
+      if (s.medical && LANG === "ja") html += '<a class="tel-btn" href="tel:119"><span>📞 電話の画面を開く（<bdi dir="ltr">119</bdi>）</span></a><div class="tel-note">電話の画面が開きます。自動では発信しません。</div>';
       if (s.note) html += '<div class="note">' + esc(s.note) + "</div>";
       html += "</div>";
     }
@@ -246,15 +249,24 @@
     options.forEach(function (o) { html += '<button class="chip" data-v="' + esc(o) + '">' + esc(o) + "</button>"; });
     return html + "</div></div>";
   }
+  /* 年まで入れる(2026-12-23)。保存してある時刻から年を出す。年を持っていない古い時刻は、年を作らず そのまま出す */
   function stamp(ts) {
-    var d = new Date(ts);
-    return (d.getMonth() + 1) + "/" + d.getDate() + " " + d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+    var d = logDate(ts);
+    if (!d) return ts == null ? "" : String(ts);
+    return d.getFullYear() + "/" + (d.getMonth() + 1) + "/" + d.getDate() + " " + d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
   }
+  function logDate(ts) {
+    if (!(typeof ts === "number" || (typeof ts === "string" && /\d{4}/.test(ts)))) return null;
+    var d = new Date(ts);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  /* 画面に出す日時は、アラビア語でも左から右 */
+  function stampHtml(ts) { return '<bdi dir="ltr">' + esc(stamp(ts)) + "</bdi>"; }
   function openRecord(sceneId) {
     var scene = C.scenes.filter(function (x) { return x.id === sceneId; })[0];
     rec = { ts: Date.now(), scene: scene ? scene.title : "", sceneId: sceneId, triggers: [], duration: "", responses: [], injury: "", memo: "" };
     var html = "<h2>📝 " + esc(T.recTitle) + "</h2>" +
-      '<div class="sub">' + stamp(rec.ts) + "・" + esc(rec.scene) + esc(T.recSaveNote) + "</div>";
+      '<div class="sub">' + stampHtml(rec.ts) + "・" + esc(rec.scene) + esc(T.recSaveNote) + "</div>";
     html += chipRow(T.recTriggers, "triggers", C.logOptions.triggers, true);
     html += chipRow(T.recDuration, "duration", C.logOptions.durations, false);
     html += chipRow(T.recResponses, "responses", C.logOptions.responses, true);
@@ -323,6 +335,41 @@
     if (l.memo) parts.push(T.logMemo + ": " + l.memo);
     return parts.join(" ｜ ");
   }
+  /* かずで みる(2026-12-23): 直近12か月(今月をふくむ)の きろくを、月ごと・場面ごとに数えるだけ。良い悪いは書かない。0件の月も出す */
+  var statsOpen = false;
+  function logStats(logs, now) {
+    var months = [], at = {}, scenes = [], si = {}, undated = 0, i;
+    for (i = 0; i < 12; i++) {
+      var m = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      var k = m.getFullYear() + "/" + (m.getMonth() + 1);
+      at[k] = months.length; months.push({ label: k, n: 0 });
+    }
+    logs.forEach(function (l) {
+      var d = logDate(l && l.ts);
+      if (!d) { undated++; return; }
+      var key = d.getFullYear() + "/" + (d.getMonth() + 1);
+      if (at[key] === undefined) return;
+      months[at[key]].n++;
+      var name = logScene(l);
+      if (si[" " + name] === undefined) { si[" " + name] = scenes.length; scenes.push({ label: name, n: 0 }); }
+      scenes[si[" " + name]].n++;
+    });
+    scenes.sort(function (a, b) { return b.n - a.n; });
+    return { months: months, scenes: scenes, undated: undated };
+  }
+  function statsHtml(logs) {
+    var s = logStats(logs, new Date());
+    function rows(a, ltr) {
+      return '<ul class="stat-list">' + a.map(function (r) {
+        return "<li><span>" + (ltr ? '<bdi dir="ltr">' + esc(r.label) + "</bdi>" : esc(r.label)) + '</span><span class="n">' + esc(T.statsCount.replace("{n}", r.n)) + "</span></li>";
+      }).join("") + "</ul>";
+    }
+    var html = '<div class="block"><h3>' + esc(T.statsByMonth) + "</h3>" + rows(s.months, true) + "</div>";
+    html += '<div class="block"><h3>' + esc(T.statsByScene) + "</h3>" + (s.scenes.length ? rows(s.scenes, false) : "<p>" + esc(T.statsNone) + "</p>") + "</div>";
+    html += '<div class="log-count">' + esc(T.statsNote.replace("{m}", LOG_MAX));
+    if (s.undated) html += "<br>" + esc(T.statsUndated.replace("{n}", s.undated));
+    return html + "</div>";
+  }
   function renderLogs() {
     var logs = loadLogs();
     var html = '<button class="back-btn" id="logsBack">' + esc(T.back) + "</button>";
@@ -335,9 +382,11 @@
       else if (logs.length >= LOG_WARN_AT) html += '<div class="log-warn" role="status">' + esc(T.logsNear.replace("{r}", LOG_MAX - logs.length)) + "</div>";
       html += '<button class="copy-btn" id="copyLogs">' + esc(T.logsCopy) + "</button>";
       html += '<button class="save-btn" id="saveLogs" type="button">' + esc(T.logsSave) + "</button>";
+      html += '<button class="save-btn" id="statsBtn" type="button" aria-expanded="' + (statsOpen ? "true" : "false") + '" aria-controls="logStats">' + esc(T.statsBtn) + "</button>";
+      html += '<div id="logStats"' + (statsOpen ? "" : " hidden") + ">" + statsHtml(logs) + "</div>";
       logs.forEach(function (l, i) {
         html += '<div class="log-item"><button type="button" class="del" data-i="' + i + '" aria-label="' + esc(T.logDel) + '">✕</button>' +
-          '<span class="when">' + stamp(l.ts) + "・" + esc(logScene(l)) + "</span><br>" +
+          '<span class="when">' + stampHtml(l.ts) + "・" + esc(logScene(l)) + "</span><br>" +
           esc([l.triggers.join(SEP), l.duration, l.responses.join(SEP), l.injury, l.memo]
             .filter(Boolean).join(" ｜ ")) + "</div>";
       });
@@ -345,6 +394,12 @@
     }
     $("#view-logs").innerHTML = html;
     $("#logsBack").addEventListener("click", function () { show("scenes"); });
+    var st = $("#statsBtn");
+    if (st) st.addEventListener("click", function () {
+      statsOpen = !statsOpen;
+      st.setAttribute("aria-expanded", statsOpen ? "true" : "false");
+      $("#logStats").hidden = !statsOpen;
+    });
     var cp = $("#copyLogs");
     if (cp) cp.addEventListener("click", function () {
       var text = loadLogs().map(fmtLog).join("\n");
@@ -1003,33 +1058,33 @@
 
   /* --- ひつだん（手書きキャンバス） --- */
   var canvas = $("#drawCanvas"), ctx = null, drawing = false;
-  var penWidth = 9, inverted = false, canvasReady = false, canvasDpr = 1;
+  var penWidth = 9, inverted = false, canvasReady = false;
+  /* 書いた線は点の列で持つ(CSSのpx)。はんてん・向きを変える・ひとつ戻す は、この列から描き直す(2026-12-23)。
+     {clear:true} は「けす」の印: それより前の線は描かない。ひとつ戻すで戻せるのは 10秒だけ(次の人に画面を渡しても、前の人の書いた物が出ないように)。
+     新しい線を書いた時・画面が隠れた時も、消した線を忘れる */
+  var strokes = [], stroke = null, forgetTimer = 0, UNDO_CLEAR_MS = 10000;
+  function forgetCleared() { clearTimeout(forgetTimer); var n = shownFrom(); if (n) strokes.splice(0, n); }
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") forgetCleared(); });
   function initCanvas() {
     if (canvasReady) { fitCanvas(); return; }
     var rect = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     if (!rect.width || !rect.height) return;   /* まだ見えていない(ほかのタブ) */
     canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(rect.height * dpr);
-    canvasDpr = dpr;
     ctx = canvas.getContext("2d"); ctx.scale(dpr, dpr);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    paintBg(); canvasReady = true;
+    redraw(); canvasReady = true;
   }
   /* 画面を回したとき(縦⇔横)・大きさが変わったとき(2026-10-30): 中の絵の大きさを いまの見た目に合わせ直す。
-     前は はじめの大きさのままで、指と線がずれていた。書いた線は 左上を そろえて そのまま残す(はみ出たぶんは切れる) */
+     前は はじめの大きさのままで、指と線がずれていた。書いた線は 左上を そろえて 描き直す(はみ出たぶんは見えないだけで、向きを戻すと また出る) */
   function fitCanvas() {
     if (!canvasReady) return;
     var rect = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     var w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
     if (!w || !h || (w === canvas.width && h === canvas.height)) return;
-    var keep = document.createElement("canvas");
-    keep.width = canvas.width; keep.height = canvas.height;
-    keep.getContext("2d").drawImage(canvas, 0, 0);
-    var oldDpr = canvasDpr;
-    canvas.width = w; canvas.height = h; canvasDpr = dpr;
+    canvas.width = w; canvas.height = h;
     ctx = canvas.getContext("2d"); ctx.scale(dpr, dpr);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    paintBg();
-    ctx.drawImage(keep, 0, 0, keep.width / oldDpr, keep.height / oldDpr);
+    redraw();
     drawing = false;
   }
   window.addEventListener("resize", fitCanvas);
@@ -1038,21 +1093,50 @@
     var rect = canvas.getBoundingClientRect();
     ctx.fillStyle = inverted ? "#111" : "#fff"; ctx.fillRect(0, 0, rect.width, rect.height);
   }
+  function inkColor() { return inverted ? "#fff" : "#222"; }
+  function shownFrom() {   /* いちばん後ろの「けす」の次から */
+    for (var i = strokes.length - 1; i >= 0; i--) if (strokes[i].clear) return i + 1;
+    return 0;
+  }
+  function redraw() {
+    paintBg();
+    ctx.strokeStyle = inkColor();
+    for (var i = shownFrom(); i < strokes.length; i++) {
+      var p = strokes[i].pts;
+      ctx.lineWidth = strokes[i].w; ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+      for (var j = 2; j < p.length; j += 2) ctx.lineTo(p[j], p[j + 1]);
+      ctx.stroke();
+    }
+  }
   function pos(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   canvas.addEventListener("pointerdown", function (e) {
     initCanvas();   /* はじめて / 大きさが変わっていたら合わせ直す */
     if (!canvasReady) return;
     drawing = true; canvas.setPointerCapture(e.pointerId);
     var p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y);
-    ctx.strokeStyle = inverted ? "#fff" : "#222"; ctx.lineWidth = penWidth;
+    ctx.strokeStyle = inkColor(); ctx.lineWidth = penWidth;
+    stroke = { w: penWidth, pts: [p.x, p.y] };
   });
-  canvas.addEventListener("pointermove", function (e) { if (!drawing) return; var p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+  canvas.addEventListener("pointermove", function (e) {
+    if (!drawing) return;
+    var p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke();
+    if (stroke.pts.length === 2) { forgetCleared(); strokes.push(stroke); }   /* 動いてはじめて 1本に数える(点を打っただけでは何も描かれない) */
+    stroke.pts.push(p.x, p.y);
+  });
   ["pointerup", "pointercancel"].forEach(function (ev) { canvas.addEventListener(ev, function () { drawing = false; }); });
   $("#penThin").addEventListener("click", function () { penWidth = 4; toolOn(this); });
   $("#penThick").addEventListener("click", function () { penWidth = 9; toolOn(this); });
   function toolOn(btn) { $("#penThin").classList.remove("on"); $("#penThick").classList.remove("on"); btn.classList.add("on"); }
-  $("#penInvert").addEventListener("click", function () { inverted = !inverted; this.classList.toggle("on", inverted); if (canvasReady) paintBg(); });
-  $("#penClear").addEventListener("click", function () { if (canvasReady) paintBg(); });
+  $("#penInvert").addEventListener("click", function () { inverted = !inverted; this.classList.toggle("on", inverted); if (canvasReady) redraw(); });
+  $("#penClear").addEventListener("click", function () {
+    if (!canvasReady || shownFrom() === strokes.length) return;
+    drawing = false; strokes.push({ clear: true }); redraw();
+    clearTimeout(forgetTimer); forgetTimer = setTimeout(forgetCleared, UNDO_CLEAR_MS);
+  });
+  $("#penUndo").addEventListener("click", function () {
+    if (!canvasReady || !strokes.length) return;
+    drawing = false; strokes.pop(); redraw();
+  });
   /* 書き終えた絵を 画像(PNG)で ほぞん・共有(2026-11-11)。耳が不自由な人・話すのが難しい人とのやり取りの記録に */
   $("#drawSave").addEventListener("click", function () {
     var btn = this;

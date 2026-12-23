@@ -219,6 +219,14 @@
   .log-warn{ background:#fff3d6; border:1px solid #e8b84a; color:#5a4310; border-radius:var(--radius); padding:10px 14px; margin-bottom:12px; font-size:.88rem; }
   .draw-save{ display:block; width:100%; margin-top:10px; background:#fff; color:var(--brand-deep); border:1.5px solid var(--brand); font-weight:700; border-radius:12px; padding:11px; }
   .empty{ text-align:center; color:var(--muted); padding:30px 10px; font-size:.92rem; }
+  /* かずで みる(2026-12-23) */
+  .stat-list{ list-style:none; }
+  .block .stat-list li{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:5px 0; text-indent:0; font-size:.95rem; border-bottom:1px solid var(--line); }
+  .stat-list li span:first-child{ min-width:0; overflow-wrap:anywhere; }
+  .stat-list .n{ white-space:nowrap; font-weight:700; }
+  /* 119 の 電話の画面を開く(2026-12-23) */
+  .tel-btn{ display:flex; align-items:center; justify-content:center; flex-wrap:wrap; min-height:52px; margin-top:10px; padding:10px 12px; border-radius:14px; background:var(--med); color:#fff; font-weight:700; font-size:1.05rem; text-align:center; text-decoration:none; }
+  .tel-note{ font-size:.82rem; color:#8a5350; margin-top:6px; text-align:center; }
 
   /* ===== 準備中 ===== */
   .soon{ background:var(--card); border-radius:var(--radius); border:1px solid var(--line); padding:26px 20px; text-align:center; }
@@ -474,6 +482,7 @@
         <button id="penThin"></button>
         <button id="penThick" class="on"></button>
         <button id="penInvert"></button>
+        <button type="button" id="penUndo"></button>
         <button id="penClear"></button>
       </div>
       <canvas id="drawCanvas"></canvas>
